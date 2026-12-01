@@ -36,7 +36,17 @@ type OpenRouterModelOptions = {
   debugLabel?: string;
   /** OpenRouter reasoning effort; omitted leaves the model's default. */
   reasoningEffort?: ReasoningEffort;
+  /** OpenRouter provider slugs never to route this call to. */
+  ignoreProviders?: string[];
 };
+
+/** Reads a comma-separated list of OpenRouter provider slugs from an env value. */
+export function parseProviderList(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
 
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
 
@@ -133,6 +143,7 @@ export async function generateObject<T extends z.ZodTypeAny>({
   maxRetries = 1,
   debugLabel = "structured-llm",
   reasoningEffort,
+  ignoreProviders,
 }: OpenRouterModelOptions & { schema: T }): Promise<{ object: z.infer<T> }> {
   const client = getOpenAIClient(apiKey);
   const resolvedMessages = messages || (prompt ? [{ role: "user" as const, content: prompt }] : []);
@@ -170,6 +181,7 @@ export async function generateObject<T extends z.ZodTypeAny>({
           ...(reasoningEffort ? { reasoning: { effort: reasoningEffort, exclude: true } } : {}),
           provider: {
             require_parameters: true,
+            ...(ignoreProviders?.length ? { ignore: ignoreProviders } : {}),
           },
           plugins: [{ id: "response-healing" }],
           response_format: {
