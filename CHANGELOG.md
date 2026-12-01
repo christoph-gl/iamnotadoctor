@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.8] - 2026-12-01
 
 ### Changed
 - The voice coach prepares cue-point messages ahead of time and plays them on the cue second. AI cues start generating 12 s early (measured text plus speech generation: median 7 s, at most 9.9 s); scripted cues fetch their audio 3 s early. Before, an AI cue started speaking about 7 s late, so "starts in 15 s" announcements often ran into the effort.
