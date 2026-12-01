@@ -206,6 +206,43 @@ const LIVE_COACH_RETRY_DELAY_SECONDS = 30;
 const COACH_CUE_MAX_DELAY_SECONDS = 20;
 /** An AI reply arriving this soon after a scripted cue is shown but not spoken over it. */
 const SCRIPTED_CUE_SPEECH_GUARD_SECONDS = 10;
+/**
+ * AI cues are prepared this long before their time, then held and played on
+ * time. Measured on the server: text 3-8 s (adaptive up to 11 s), speech audio
+ * 0.6-2.2 s, both together at most 9.9 s.
+ */
+const AI_CUE_PREPARE_LEAD_SECONDS = 12;
+/** Scripted cues only need the speech audio (at most 2.2 s measured). */
+const SCRIPTED_CUE_PREPARE_LEAD_SECONDS = 3;
+/** Gap between the coach chime (1.1 s long) and the start of the speech. */
+const COACH_CHIME_TO_SPEECH_MS = 1_100;
+
+type CoachSpeechOptions = {
+  /** Workout second at which to play; omitted means play as soon as ready. */
+  playAtSeconds?: number;
+  source?: "ai" | "scripted";
+  /** performance.now() when the cue was triggered, for the timing log. */
+  triggeredAtMs?: number;
+  /** How long the coach text took, for the timing log. */
+  textMs?: number;
+  /** Runs at play time (or when speech is unavailable): show the text, play the chime. */
+  onPresent?: () => void;
+};
+
+function reportCoachSpeechTiming(timing: Record<string, unknown>) {
+  void fetch("/api/coach/timing", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(timing),
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
+function coachCueTriggerSecond(cue: CoachCue) {
+  if (cue.atSeconds <= 0) return 0;
+  const lead = cue.message ? SCRIPTED_CUE_PREPARE_LEAD_SECONDS : AI_CUE_PREPARE_LEAD_SECONDS;
+  return Math.max(1, cue.atSeconds - lead);
+}
 
 function clampAdaptiveFeedbackInterval(minutes: number) {
   return Math.max(1, Math.min(15, Math.round(minutes)));
@@ -1175,10 +1212,52 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
     return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
-  const speakCoachText = useCallback(async (text: string) => {
+  // Resolves once the workout clock reaches playAtSeconds. Pauses hold it;
+  // a newer speech request or a ride reset cancels it.
+  const waitForCoachCueTime = useCallback(
+    (playAtSeconds: number, requestId: number) =>
+      new Promise<"ready" | "superseded" | "late">((resolve) => {
+        const check = () => {
+          if (coachSpeechRequestRef.current !== requestId) return resolve("superseded");
+          const elapsed = elapsedSecondsRef.current;
+          if (elapsed - playAtSeconds > COACH_CUE_MAX_DELAY_SECONDS) return resolve("late");
+          if (elapsed >= playAtSeconds) return resolve("ready");
+          window.setTimeout(check, 100);
+        };
+        check();
+      }),
+    []
+  );
+
+  const speakCoachText = useCallback(async (text: string, options: CoachSpeechOptions = {}) => {
     const requestId = coachSpeechRequestRef.current + 1;
     coachSpeechRequestRef.current = requestId;
-    audioService.stopCoachSpeech();
+    const { playAtSeconds, onPresent } = options;
+    const scheduled = typeof playAtSeconds === "number";
+    // Scheduled speech keeps the current speech playing until its own time comes.
+    if (!scheduled) audioService.stopCoachSpeech();
+
+    const startedAtMs = performance.now();
+    const timing: Record<string, unknown> = {
+      source: options.source ?? "ai",
+      triggeredAtSeconds: elapsedSecondsRef.current,
+      playAtSeconds: playAtSeconds ?? null,
+      textMs: options.textMs ?? null,
+      textChars: text.length,
+    };
+    let presented = false;
+    const present = () => {
+      if (presented) return;
+      presented = true;
+      onPresent?.();
+    };
+    const finish = (outcome: "played" | "dropped" | "failed") => {
+      reportCoachSpeechTiming({
+        ...timing,
+        outcome,
+        totalMs: performance.now() - (options.triggeredAtMs ?? startedAtMs),
+      });
+    };
 
     try {
       let audio: ArrayBuffer | null = null;
@@ -1200,17 +1279,44 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
         lastError = data?.error || "Coach speech failed";
         if (response.status < 500 || attempt === 1) break;
       }
+      timing.ttsMs = performance.now() - startedAtMs;
 
       if (!audio) throw new Error(lastError);
-      if (coachSpeechRequestRef.current !== requestId) return;
-      await audioService.playArrayBuffer(
-        audio,
-        () => coachSpeechRequestRef.current === requestId
-      );
+      if (coachSpeechRequestRef.current !== requestId) return finish("dropped");
+
+      const decodeStartedAtMs = performance.now();
+      const audioBuffer = await audioService.decodeSpeech(audio);
+      timing.decodeMs = performance.now() - decodeStartedAtMs;
+      if (!audioBuffer) throw new Error("Audio playback is unavailable.");
+      timing.audioSeconds = audioBuffer.duration;
+      if (coachSpeechRequestRef.current !== requestId) return finish("dropped");
+
+      if (scheduled) {
+        const waitStartedAtMs = performance.now();
+        const state = await waitForCoachCueTime(playAtSeconds, requestId);
+        timing.waitMs = performance.now() - waitStartedAtMs;
+        if (state === "superseded") return finish("dropped");
+        if (state === "late") {
+          present();
+          return finish("dropped");
+        }
+      }
+
+      timing.playedAtSeconds = elapsedSecondsRef.current;
+      if (scheduled) timing.lateBySeconds = elapsedSecondsRef.current - playAtSeconds;
+      if (onPresent) {
+        present();
+        await new Promise((resolve) => window.setTimeout(resolve, COACH_CHIME_TO_SPEECH_MS));
+        if (coachSpeechRequestRef.current !== requestId) return finish("dropped");
+      }
+      audioService.playSpeechBuffer(audioBuffer);
+      finish("played");
     } catch (err) {
       console.warn("Coach speech unavailable:", err);
+      if (coachSpeechRequestRef.current === requestId) present();
+      finish("failed");
     }
-  }, []);
+  }, [waitForCoachCueTime]);
 
   const buildTelemetrySnapshots = useCallback((): TelemetrySnapshot[] => {
     const samples = telemetrySamplesRef.current;
@@ -1355,6 +1461,7 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
         ].slice(-8);
       }
 
+      const triggeredAtMs = performance.now();
       const response = await fetch("/api/coach/live", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1424,6 +1531,7 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
       });
 
       const data = await response.json().catch(() => null);
+      const textMs = performance.now() - triggeredAtMs;
       if (!response.ok) {
         throw new Error(data?.error || "Live coach check failed");
       }
@@ -1453,18 +1561,37 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
             : null;
 
       if (text) {
-        setLiveCoachFeedback(text);
-        setLiveCoachDetail(null);
         recentLiveCoachFeedbackRef.current = [
           ...recentLiveCoachFeedbackRef.current,
           { role: "assistant" as const, text },
         ].slice(-8);
+        const presentText = () => {
+          setLiveCoachFeedback(text);
+          setLiveCoachDetail(null);
+        };
         const scriptedAt = lastScriptedCueSecondRef.current;
         const scriptedCueSpeaking =
           scriptedAt !== null && elapsedSecondsRef.current - scriptedAt < SCRIPTED_CUE_SPEECH_GUARD_SECONDS;
-        if (!scriptedCueSpeaking) {
+        // A cue prepared ahead of its time is held and played at its cue second.
+        const playAtSeconds =
+          coachCue && coachCue.atSeconds > elapsedSecondsRef.current ? coachCue.atSeconds : undefined;
+        if (scriptedCueSpeaking) {
+          presentText();
+        } else if (playAtSeconds !== undefined) {
+          void speakCoachText(text, {
+            playAtSeconds,
+            source: "ai",
+            triggeredAtMs,
+            textMs,
+            onPresent: () => {
+              presentText();
+              audioService.playCoachMessage();
+            },
+          });
+        } else {
+          presentText();
           audioService.playCoachMessage();
-          void speakCoachText(text);
+          void speakCoachText(text, { source: "ai", triggeredAtMs, textMs });
         }
       }
       if (intent === "adaptive_instruction") {
@@ -1472,7 +1599,7 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
       }
       applyLiveCoachCommand(data?.command, intent === "adaptive_plan" || intent === "adaptive_instruction");
       if (text) {
-        setLiveCoachDetail(null);
+        if (!coachCue || coachCue.atSeconds <= elapsedSecondsRef.current) setLiveCoachDetail(null);
       } else if (typeof data?.action?.reason === "string") {
         setLiveCoachDetail(data.action.reason);
       } else if (typeof data?.command?.reason === "string") {
@@ -1647,19 +1774,32 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
     requestLiveCoachCheck,
   ]);
 
-  // Scripted cue: spoken as written, no AI call, so its timing is exact.
+  // Scripted cue: spoken as written, no AI call. Its audio is prepared a few
+  // seconds ahead and played at the cue second.
   const speakScriptedCue = useCallback(
     (cue: CoachCue) => {
       if (!cue.message) return;
-      lastScriptedCueSecondRef.current = elapsedSecondsRef.current;
-      setLiveCoachFeedback(cue.message);
-      setLiveCoachDetail(null);
+      const message = cue.message;
       recentLiveCoachFeedbackRef.current = [
         ...recentLiveCoachFeedbackRef.current,
-        { role: "assistant" as const, text: cue.message },
+        { role: "assistant" as const, text: message },
       ].slice(-8);
-      audioService.playCoachMessage();
-      void speakCoachText(cue.message);
+      const presentCue = () => {
+        lastScriptedCueSecondRef.current = elapsedSecondsRef.current;
+        setLiveCoachFeedback(message);
+        setLiveCoachDetail(null);
+        audioService.playCoachMessage();
+      };
+      if (cue.atSeconds > elapsedSecondsRef.current) {
+        void speakCoachText(message, {
+          playAtSeconds: cue.atSeconds,
+          source: "scripted",
+          onPresent: presentCue,
+        });
+      } else {
+        presentCue();
+        void speakCoachText(message, { source: "scripted" });
+      }
     },
     [speakCoachText]
   );
@@ -1752,9 +1892,11 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
     const previousCueSecond = lastCoachCueSecondRef.current;
     lastCoachCueSecondRef.current = elapsedSeconds;
     if (elapsedSeconds > previousCueSecond && elapsedSeconds - previousCueSecond <= 3) {
-      const due = coachCuePlan.cues.filter(
-        (cue) => cue.atSeconds > previousCueSecond && cue.atSeconds <= elapsedSeconds
-      );
+      // Cues come due ahead of their time, so text and speech are ready when it arrives.
+      const due = coachCuePlan.cues.filter((cue) => {
+        const triggerSecond = coachCueTriggerSecond(cue);
+        return triggerSecond > previousCueSecond && triggerSecond <= elapsedSeconds;
+      });
       const scripted = due.filter((cue) => cue.message);
       if (scripted.length > 0) speakScriptedCue(scripted[scripted.length - 1]);
       const briefed = due.filter((cue) => !cue.message);

@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8] - 2026-12-01
+
+### Changed
+- The voice coach prepares cue-point messages ahead of time and plays them on the cue second. AI cues start generating 12 s early (measured text plus speech generation: median 7 s, at most 9.9 s); scripted cues fetch their audio 3 s early. Before, an AI cue started speaking about 7 s late, so "starts in 15 s" announcements often ran into the effort.
+
+### Added
+- `LIVE_COACH_REASONING_EFFORT` (minimal, low, medium, high) turns on hidden reasoning for the live coach. Models that otherwise answer without reasoning, such as DeepSeek Flash, would draft and self-check inside the spoken text.
+- `LIVE_COACH_IGNORE_PROVIDERS` (comma-separated OpenRouter provider slugs) keeps the live coach off providers that produce broken text. In a replay of 12 real coach requests on DeepSeek Flash, Wafer and Baidu gave run-on replies with leaked notes 7 of 8 times, while the other providers gave 16 of 16 clean replies.
+- The browser reports the timing of each spoken coach message (text, speech audio, decoding, wait for the cue, lateness, real audio length) to `/api/coach/timing`, stored as `coach-speech-timing` in the API call log.
+
+### Fixed
+- A structured LLM call that timed out no longer logs a retry that fails at once on the same expired timeout.
+
 ## [0.7] - 2026-11-24
 
 ### Added
