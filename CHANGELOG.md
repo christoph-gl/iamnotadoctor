@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - The voice coach prepares cue-point messages ahead of time and plays them on the cue second. AI cues start generating 12 s early (measured text plus speech generation: median 7 s, at most 9.9 s); scripted cues fetch their audio 3 s early. Before, an AI cue started speaking about 7 s late, so "starts in 15 s" announcements often ran into the effort.
 
 ### Added
+- `LIVE_COACH_REASONING_EFFORT` (minimal, low, medium, high) turns on hidden reasoning for the live coach. Models that otherwise answer without reasoning, such as DeepSeek Flash, would draft and self-check inside the spoken text.
 - The browser reports the timing of each spoken coach message (text, speech audio, decoding, wait for the cue, lateness, real audio length) to `/api/coach/timing`, stored as `coach-speech-timing` in the API call log.
 
 ### Fixed

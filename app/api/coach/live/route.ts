@@ -4,6 +4,7 @@ import {
   getOpenRouterModel,
   openRouterApiKey,
   openRouterDefaultModel,
+  parseReasoningEffort,
 } from "@/lib/llm-calls-env";
 import { z } from "zod";
 import { NextResponse } from "next/server";
@@ -18,6 +19,11 @@ const liveCoachModelName =
   process.env.LIVE_COACH_MODEL || openRouterDefaultModel;
 
 const liveCoachModel = getOpenRouterModel(liveCoachModelName);
+
+// Optional hidden reasoning for the coach (minimal, low, medium or high).
+// Reasoning tokens count toward max_tokens, so the output limit grows with it.
+const liveCoachReasoningEffort = parseReasoningEffort(process.env.LIVE_COACH_REASONING_EFFORT);
+const reasoningTokenAllowance = liveCoachReasoningEffort ? 4_000 : 0;
 
 const liveCoachTimeoutMs = Math.min(
   30_000,
@@ -574,7 +580,8 @@ export async function POST(request: Request) {
         abortSignal: AbortSignal.timeout(liveCoachTimeoutMs),
         maxRetries: 1,
         temperature: 0.2,
-        maxOutputTokens: 1_800,
+        maxOutputTokens: 1_800 + reasoningTokenAllowance,
+        reasoningEffort: liveCoachReasoningEffort,
         schema: WorkoutPlanEditSchema,
         system: `You edit the remaining workout track for a smart trainer web app.
 Return only the replacement remaining workout blocks.
@@ -667,7 +674,9 @@ At most 30 blocks. At most 30 minutes total. Keep whole watts.`,
             ? 0.4
             : 0.2,
       maxOutputTokens:
-        intent === "adaptive_plan" || intent === "adaptive_instruction" ? 1_600 : 1_200,
+        (intent === "adaptive_plan" || intent === "adaptive_instruction" ? 1_600 : 1_200) +
+        reasoningTokenAllowance,
+      reasoningEffort: liveCoachReasoningEffort,
       schema: LiveCoachActionSchema,
       system: `You are the low-latency live ride coach inside a smart trainer web app.
 

@@ -34,7 +34,19 @@ type OpenRouterModelOptions = {
   maxOutputTokens?: number;
   maxRetries?: number;
   debugLabel?: string;
+  /** OpenRouter reasoning effort; omitted leaves the model's default. */
+  reasoningEffort?: ReasoningEffort;
 };
+
+export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
+
+/** Reads a reasoning effort from an env value; anything else means "model default". */
+export function parseReasoningEffort(value: string | undefined): ReasoningEffort | undefined {
+  const effort = value?.trim().toLowerCase();
+  return effort === "minimal" || effort === "low" || effort === "medium" || effort === "high"
+    ? effort
+    : undefined;
+}
 
 export function getOpenAIClient(apiKey?: string) {
   const resolvedKey =
@@ -120,6 +132,7 @@ export async function generateObject<T extends z.ZodTypeAny>({
   maxOutputTokens,
   maxRetries = 1,
   debugLabel = "structured-llm",
+  reasoningEffort,
 }: OpenRouterModelOptions & { schema: T }): Promise<{ object: z.infer<T> }> {
   const client = getOpenAIClient(apiKey);
   const resolvedMessages = messages || (prompt ? [{ role: "user" as const, content: prompt }] : []);
@@ -152,6 +165,9 @@ export async function generateObject<T extends z.ZodTypeAny>({
           messages: messagesForAttempt,
           ...(typeof temperature === "number" ? { temperature } : {}),
           ...(typeof maxOutputTokens === "number" ? { max_tokens: maxOutputTokens } : {}),
+          // Hidden reasoning gives the model room to think outside the JSON, so
+          // drafts and self-checks do not end up in rider-facing text.
+          ...(reasoningEffort ? { reasoning: { effort: reasoningEffort, exclude: true } } : {}),
           provider: {
             require_parameters: true,
           },
@@ -196,6 +212,7 @@ export async function generateObject<T extends z.ZodTypeAny>({
           messages: messagesForAttempt,
           temperature,
           maxOutputTokens,
+          reasoningEffort,
         },
         response: {
           rawText,
@@ -222,6 +239,7 @@ export async function generateObject<T extends z.ZodTypeAny>({
           messages: messagesForAttempt,
           temperature,
           maxOutputTokens,
+          reasoningEffort,
         },
         response: rawText ? { rawText, finishReason: response?.choices[0]?.finish_reason } : undefined,
         error,
