@@ -69,12 +69,19 @@ class AudioService {
     }
   }
 
-  async playArrayBuffer(arrayBuffer: ArrayBuffer, shouldPlay?: () => boolean) {
+  /** Decodes coach speech ahead of time, so playback can start without delay. */
+  async decodeSpeech(arrayBuffer: ArrayBuffer): Promise<AudioBuffer | null> {
     await this.init();
-    if (!this.ctx) return;
+    if (!this.ctx) return null;
+    return this.ctx.decodeAudioData(arrayBuffer.slice(0));
+  }
 
-    const audioBuffer = await this.ctx.decodeAudioData(arrayBuffer.slice(0));
-    if (shouldPlay && !shouldPlay()) return;
+  /** Plays decoded coach speech, replacing any speech that is still playing. */
+  playSpeechBuffer(audioBuffer: AudioBuffer) {
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
     this.stopCoachSpeech();
     const source = this.ctx.createBufferSource();
     source.buffer = audioBuffer;
@@ -85,6 +92,13 @@ class AudioService {
       source.disconnect();
     };
     source.start(0);
+  }
+
+  async playArrayBuffer(arrayBuffer: ArrayBuffer, shouldPlay?: () => boolean) {
+    const audioBuffer = await this.decodeSpeech(arrayBuffer);
+    if (!audioBuffer) return;
+    if (shouldPlay && !shouldPlay()) return;
+    this.playSpeechBuffer(audioBuffer);
   }
 
   stopCoachSpeech() {

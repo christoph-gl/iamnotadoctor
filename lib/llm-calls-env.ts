@@ -227,6 +227,9 @@ export async function generateObject<T extends z.ZodTypeAny>({
         error,
       });
       lastError = error;
+      // The caller's abort signal covers every attempt, so once it has fired a
+      // retry would fail at once. Only retry failures such as invalid JSON.
+      if (timeout || abortSignal?.aborted) break;
     }
   }
 
