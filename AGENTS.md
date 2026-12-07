@@ -57,7 +57,8 @@ Communication relies heavily on the **Web Bluetooth API** (`navigator.bluetooth`
    - Bluetooth connection requests MUST be triggered by user interactions (e.g. `onClick` of a button).
    - Web Bluetooth requires HTTPS or `localhost` (secure context) to function.
    - Disconnect handling is crucial (`gattserverdisconnected` events) for multiple parallel connections.
-   - Device discovery should stay service-filtered: trainer uses FTMS (`filters: [{ services: [0x1826] }]`), HRM uses Heart Rate (`filters: [{ services: [0x180d] }]`). Do not return to broad `acceptAllDevices: true` unless the user explicitly wants a troubleshooting mode.
+   - Device discovery should stay filtered: trainer uses FTMS (`filters: [{ services: [0x1826] }]`). The HRM picker filters on the Heart Rate service **or** known HR brand name prefixes (`HR_NAME_PREFIXES` in `lib/hr-client.ts`), with `0x180d` in `optionalServices`, because watch HR broadcasts (e.g. Amazfit "Heart rate push") and some straps don't advertise the service UUID. The Heart Rate service is verified after connecting. `acceptAllDevices: true` exists only behind the HRM card's "Show all Bluetooth devices" troubleshooting link; don't make it the default.
+   - The HRM client retries the first GATT connect (up to 3 attempts) and reconnects to the same device with backoff after an unexpected drop (status `reconnecting`, shown as "connecting"), without reopening the picker.
 2. **FTMS Specifics:**
    - **ERG Mode (Target Power):** Uses Opcode `0x05`. Sends watts as `int16`. Trainer auto-adjusts resistance based on cadence.
    - **Resistance Mode:** Uses Opcode `0x04`. Sends percentage as `int16`. Note: While the FTMS spec defines a resolution of `0.1` (so 100% = 1000), some trainers deviate from the spec and expect a direct `0-100` scale (100% = 100).
