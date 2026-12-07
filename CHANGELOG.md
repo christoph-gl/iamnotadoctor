@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.9.1] - 2026-12-07
 
 ### Changed
 - Voice coach in ERG: it still announces and acknowledges target-power changes, but as something the trainer does ("the trainer takes you up to 250 W") instead of a number the rider has to reach or hold.
