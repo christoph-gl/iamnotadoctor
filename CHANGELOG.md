@@ -2,10 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.9] - 2026-12-07
 
 ### Changed
+- The voice coach now knows who holds the power. In ERG mode it no longer tells the rider to push harder or raise the watts (the trainer sets them) and coaches cadence, form and breathing instead; in resistance mode pacing and watts cues stay. The live snapshot carries `trainerControl` for this.
+- The voice coach and the post-ride summary know what the workout is for. `lib/workout-intent.ts` derives the purpose (VO2max, anaerobic, threshold, sweet spot, tempo, endurance, recovery, test) from the name or the interval powers, with the heart-rate behaviour to expect. In VO2max, anaerobic and test sessions, high heart rate and drift are treated as the session working instead of a problem; whole-ride decoupling is only judged on steady rides.
+- Saved rides store `workoutContext` (purpose, description, planned trainer mode, seconds in ERG and resistance) in the new `ride_sessions.workout_context_json` column, added automatically. The summary no longer credits or blames the rider for hitting watts in ERG.
+- Upgraded Next.js to `16.5.0` and `cross-spawn` to `7.1.2` (npm audit fix).
 - Hosted mode: a signed-in browser now stays signed in. The session cookie lasts 400 days (the most browsers allow) and is renewed on every page load, so it only runs out after 400 days without opening the app. Changing `APP_AUTH_TOKEN` still signs every browser out. Before, the cookie expired 30 days after login.
+
+### Fixed
+- Heart rate sources are easier to find: the HRM picker also lists known HR brands by name (Amazfit, Polar, Garmin, Wahoo, Coospo, ...) because watch HR broadcasts such as Amazfit Heart rate push and some straps don't advertise the Heart Rate service; a "Show all Bluetooth devices" link is the fallback. The first connect is retried, and a dropped HRM reconnects on its own.
 
 ## [0.8] - 2026-12-01
 
