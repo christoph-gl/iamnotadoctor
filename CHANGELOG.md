@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Hosted mode: a signed-in browser now stays signed in. The session cookie lasts 400 days (the most browsers allow) and is renewed on every page load, so it only runs out after 400 days without opening the app. Changing `APP_AUTH_TOKEN` still signs every browser out. Before, the cookie expired 30 days after login.
+
 ## [0.8] - 2026-12-01
 
 ### Changed
