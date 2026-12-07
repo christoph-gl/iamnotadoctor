@@ -8,7 +8,20 @@ import { createHmac, timingSafeEqual } from "crypto";
 //   (agents, MCP clients). proxy.ts enforces this for all pages and API routes.
 
 export const SESSION_COOKIE = "inad_session";
-export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+// Browsers cap cookie lifetimes at 400 days, so "forever" is a long cookie that
+// proxy.ts renews on every page load: a browser that opens the app at least once
+// in 400 days never has to sign in again. Changing APP_AUTH_TOKEN signs everyone out.
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
+
+export function sessionCookieOptions(req: Request) {
+  return {
+    httpOnly: true,
+    secure: isHttpsRequest(req),
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  };
+}
 
 export function appAuthToken() {
   return process.env.APP_AUTH_TOKEN?.trim() || null;
