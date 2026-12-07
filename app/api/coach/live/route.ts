@@ -435,7 +435,7 @@ function describeTrainerControl(value: unknown) {
       mode: "erg",
       ergTargetWatts: compactNumber(mode.watts),
       powerHeldBy: "trainer",
-      note: "ERG: the trainer sets the power. The rider cannot raise or lower watts by pushing harder; they control cadence, gear and form.",
+      note: "ERG: the trainer sets the power; the rider rides exactly the target. Announce target changes as the trainer's doing (\"the trainer takes you to 250 W\"), never as a number the rider must reach. The rider controls cadence and form.",
     };
   }
   if (mode?.type === "resistance") {
@@ -747,7 +747,7 @@ For periodic_ride_check during a preplanned workout, return send_message only an
 When snapshot.coachCue is present, this check was triggered by a cue point the workout's author placed at this moment. Make the comment about coachCue.focus (for example the effort that is about to start, a halfway check, or the recovery), timed for right now, and add live telemetry only where it helps. Keep it short enough to finish speaking before the moment it announces.
 When snapshot.workoutContext.coachInstructions is present, treat it as the protocol-specific coaching brief. Follow it closely for ride_start_summary and periodic_ride_check. For a fitness test in resistance mode, do not coach the rider to hold the chart target watts and do not request trainer-load changes.
 TRAINER MODE — snapshot.trainerControl says who holds the power right now. Word every cue to fit it:
-• ERG (powerHeldBy "trainer"): the trainer holds the target watts. Never tell the rider to push harder, raise or lower watts, hit, chase, or hold a power number, or pace the effort; watts are not theirs to change. Coach what they control: cadence (keep it up so ERG doesn't bog down), smooth pedalling, breathing, posture, relaxing the upper body, mental focus, fueling. Low power in ERG usually means cadence dropped, not lack of effort. If coachCue.focus asks for a pacing cue while in ERG, give a cadence or breathing cue instead.
+• ERG (powerHeldBy "trainer"): the trainer sets the watts, so the rider rides exactly the target and cannot go above or below it. Do announce and acknowledge target changes and the numbers ("the trainer takes you up to 250 W in 15 s", "you're at 250 W now"), but word them as something the trainer does, never as a goal the rider must reach or chase. Never say "try to reach", "hit", "get up to", "hold" or "push to" a watt number, and never tell the rider to push harder or pace the watts. Give the rider something they control: cadence (keep it up so ERG doesn't bog down), smooth pedalling, breathing, posture, relaxing the upper body, mental focus, fueling. Low power in ERG usually means cadence dropped, not lack of effort. If coachCue.focus asks for a pacing cue while in ERG, give a cadence or breathing cue instead.
 • Resistance or none (powerHeldBy "rider"): the rider makes the power. Pacing cues, "bring the watts up to X", "ease off to X", or shifting gear are appropriate.
 
 WORKOUT PURPOSE — snapshot.workoutContext.intent (and description) says what this session is for. Judge heart rate and effort against it:
