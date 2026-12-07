@@ -57,7 +57,8 @@ Communication relies heavily on the **Web Bluetooth API** (`navigator.bluetooth`
    - Bluetooth connection requests MUST be triggered by user interactions (e.g. `onClick` of a button).
    - Web Bluetooth requires HTTPS or `localhost` (secure context) to function.
    - Disconnect handling is crucial (`gattserverdisconnected` events) for multiple parallel connections.
-   - Device discovery should stay service-filtered: trainer uses FTMS (`filters: [{ services: [0x1826] }]`), HRM uses Heart Rate (`filters: [{ services: [0x180d] }]`). Do not return to broad `acceptAllDevices: true` unless the user explicitly wants a troubleshooting mode.
+   - Device discovery should stay filtered: trainer uses FTMS (`filters: [{ services: [0x1826] }]`). The HRM picker filters on the Heart Rate service **or** known HR brand name prefixes (`HR_NAME_PREFIXES` in `lib/hr-client.ts`), with `0x180d` in `optionalServices`, because watch HR broadcasts (e.g. Amazfit "Heart rate push") and some straps don't advertise the service UUID. The Heart Rate service is verified after connecting. `acceptAllDevices: true` exists only behind the HRM card's "Show all Bluetooth devices" troubleshooting link; don't make it the default.
+   - The HRM client retries the first GATT connect (up to 3 attempts) and reconnects to the same device with backoff after an unexpected drop (status `reconnecting`, shown as "connecting"), without reopening the picker.
 2. **FTMS Specifics:**
    - **ERG Mode (Target Power):** Uses Opcode `0x05`. Sends watts as `int16`. Trainer auto-adjusts resistance based on cadence.
    - **Resistance Mode:** Uses Opcode `0x04`. Sends percentage as `int16`. Note: While the FTMS spec defines a resolution of `0.1` (so 100% = 1000), some trainers deviate from the spec and expect a direct `0-100` scale (100% = 100).
@@ -130,7 +131,7 @@ External-agent setup is agent-only: do not edit the iamnotadoctor Next.js app; u
 ### Access Control (Local vs Hosted)
 - `APP_AUTH_TOKEN` selects the mode; `proxy.ts` enforces it for every page and API route, using helpers in `lib/access-control.ts`. Route handlers do not repeat the check.
 - **Local** (unset): only requests whose Host and Origin are local (localhost, 127.0.0.1, ::1, *.localhost) are served; everything else gets 404. This blocks other websites and DNS rebinding from driving the trainer.
-- **Hosted** (set): every request needs `Authorization: Bearer <token>` (agents, MCP) or the `inad_session` cookie. `/login` + `POST /api/auth/login` exchange the token for an httpOnly cookie holding an HMAC of the token (30 days, `Secure` over HTTPS, `SameSite=Lax`); cookie requests with a foreign `Origin` are rejected. Unauthenticated pages redirect to `/login` on the forwarded public host; APIs answer 401.
+- **Hosted** (set): every request needs `Authorization: Bearer <token>` (agents, MCP) or the `inad_session` cookie. `/login` + `POST /api/auth/login` exchange the token for an httpOnly cookie holding an HMAC of the token (400 days, renewed on every page load so a used browser stays signed in; `Secure` over HTTPS, `SameSite=Lax`); cookie requests with a foreign `Origin` are rejected. Unauthenticated pages redirect to `/login` on the forwarded public host; APIs answer 401.
 - Hosted mode assumes one long-running `next start` process behind an HTTPS reverse proxy that forwards `Host`/`X-Forwarded-Host` and `X-Forwarded-Proto`. Setup lives in `docs/HOSTING.md`.
 - New routes are protected automatically by the proxy matcher; only add paths to `PUBLIC_PATHS` in `proxy.ts` if they must work before sign-in.
 
@@ -183,3 +184,21 @@ The settings cog in the app opens a modal for manual profile editing. External a
 - **Live Telemetry Charting:** Use a charting library (like Recharts, which is compatible with shadcn/ui) to plot actual live Power/Cadence/HR data as the ride progresses, overlaying it on top of the planned workout chart.
 - **Save Workouts via Database:** Imported/saved workouts still use JSON files under `workouts/`; consider moving them behind SQLite later.
 - **External Agent Integration:** External agents are optional fitness-tracking helpers. They install the portable skill, read rider context and saved ride summaries, and help update personal tracking or rider memory. Live in-ride coaching belongs to `/api/coach/live`.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

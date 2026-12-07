@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import {
   appAuthToken,
-  isHttpsRequest,
   isSameOrigin,
   SESSION_COOKIE,
-  SESSION_MAX_AGE_SECONDS,
+  sessionCookieOptions,
   sessionCookieValue,
   tokenMatches,
 } from "@/lib/access-control";
@@ -30,12 +29,6 @@ export async function POST(req: Request) {
   }
 
   const response = NextResponse.json({ success: true });
-  response.cookies.set(SESSION_COOKIE, sessionCookieValue(token), {
-    httpOnly: true,
-    secure: isHttpsRequest(req),
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE_SECONDS,
-  });
+  response.cookies.set(SESSION_COOKIE, sessionCookieValue(token), sessionCookieOptions(req));
   return response;
 }

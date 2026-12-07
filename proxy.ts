@@ -7,6 +7,8 @@ import {
   isSameOrigin,
   publicOrigin,
   SESSION_COOKIE,
+  sessionCookieOptions,
+  sessionCookieValue,
 } from "@/lib/access-control";
 
 const PUBLIC_PATHS = new Set(["/login", "/api/auth/login"]);
@@ -28,7 +30,12 @@ export function proxy(request: NextRequest) {
     hasValidSessionCookie(request.cookies.get(SESSION_COOKIE)?.value, token) &&
     isSameOrigin(request)
   ) {
-    return NextResponse.next();
+    const response = NextResponse.next();
+    // Sliding session: renew the cookie on page loads so a used browser stays signed in.
+    if (request.method === "GET" && !pathname.startsWith("/api/")) {
+      response.cookies.set(SESSION_COOKIE, sessionCookieValue(token), sessionCookieOptions(request));
+    }
+    return response;
   }
 
   if (pathname.startsWith("/api/")) {

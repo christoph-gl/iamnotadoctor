@@ -2,7 +2,7 @@
 
 import { useRef, useState, useEffect } from "react";
 import { BikeSample, TrainerClient } from "@/lib/trainer-client";
-import { HeartRateClient } from "@/lib/hr-client";
+import { HeartRateCancelledError, HeartRateClient } from "@/lib/hr-client";
 import { Button } from "@/components/ui/button";
 import { Cog, History, Info, Trash2 } from "lucide-react";
 import { getRiderProfile, RIDER_PROFILE, saveRiderProfile, type RiderProfile } from "@/lib/profile";
@@ -69,6 +69,8 @@ export default function App() {
 
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected");
   const [hrConnectionState, setHrConnectionState] = useState<ConnectionState>("disconnected");
+  const [hrDeviceName, setHrDeviceName] = useState<string | undefined>();
+  const [showHrHelp, setShowHrHelp] = useState(false);
 
   const [power, setPower] = useState<number | undefined>();
   const [cadence, setCadence] = useState<number | undefined>();
@@ -268,24 +270,38 @@ export default function App() {
     }
   }
 
-  async function connectHRM() {
+  async function connectHRM(showAllDevices = false) {
     try {
       setHrConnectionState("connecting");
+      setHrDeviceName(undefined);
       await hrClientRef.current.connect(
         (bpm) => {
           setHeartRate(bpm);
           clientRef.current.currentHeartRate = bpm;
         },
-        () => {
-          setHrConnectionState("disconnected");
+        (status) => {
+          if (status === "connected") {
+            setHrConnectionState("connected");
+            setHrDeviceName(hrClientRef.current.deviceName);
+            return;
+          }
           setHeartRate(undefined);
           clientRef.current.currentHeartRate = undefined;
-        }
+          setHrConnectionState(status === "reconnecting" ? "connecting" : "disconnected");
+          if (status === "disconnected") setHrDeviceName(undefined);
+        },
+        { showAllDevices }
       );
-      setHrConnectionState("connected");
+      setShowHrHelp(false);
     } catch (e) {
       setHrConnectionState("disconnected");
+      if (e instanceof HeartRateCancelledError) {
+        // Picker closed: usually the device was not in the list.
+        setShowHrHelp(true);
+        return;
+      }
       console.error(e);
+      setShowHrHelp(true);
       alert(e instanceof Error ? e.message : String(e));
     }
   }
@@ -972,7 +988,8 @@ export default function App() {
               </div>
 
               {/* HRM Row */}
-              <div className="flex items-center justify-between pt-3">
+              <div className="flex flex-col gap-2 pt-3">
+              <div className="flex items-center justify-between">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-bold">Heart Rate Monitor</span>
                   <div className="flex items-center gap-1.5">
@@ -992,14 +1009,34 @@ export default function App() {
                   </div>
                 </div>
                 {hrConnectionState === "disconnected" ? (
-                  <Button onClick={connectHRM} variant="secondary" size="sm" className="h-8 px-3 text-xs font-semibold">
+                  <Button onClick={() => connectHRM()} variant="secondary" size="sm" className="h-8 px-3 text-xs font-semibold">
                     Connect
                   </Button>
                 ) : (
-                  <Button onClick={disconnectHRM} variant="destructive" size="sm" className="h-8 px-3 text-xs font-semibold" disabled={hrConnectionState === "connecting"}>
+                  <Button onClick={disconnectHRM} variant="destructive" size="sm" className="h-8 px-3 text-xs font-semibold" disabled={hrConnectionState === "connecting" && !hrDeviceName}>
                     Disconnect
                   </Button>
                 )}
+              </div>
+              {hrDeviceName && hrConnectionState !== "disconnected" && (
+                <p className="text-[11px] text-muted-foreground">
+                  {hrConnectionState === "connecting" ? `Signal lost, reconnecting to ${hrDeviceName}…` : hrDeviceName}
+                </p>
+              )}
+              {hrConnectionState === "disconnected" && (
+                <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                  {showHrHelp && (
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      <li>Watch: start its heart rate broadcast (Amazfit: Settings → Heart rate push, or turn on push in a workout) and keep the screen awake.</li>
+                      <li>Chest strap: wear it (wet the electrodes) and disconnect it from your watch, phone or other apps first. Most straps hide while connected elsewhere.</li>
+                      <li>Close Zepp, Zwift or other apps that might grab the device.</li>
+                    </ul>
+                  )}
+                  <button type="button" onClick={() => connectHRM(true)} className="self-start underline underline-offset-2 hover:text-foreground">
+                    Device not listed? Show all Bluetooth devices
+                  </button>
+                </div>
+              )}
               </div>
             </div>
           </div>

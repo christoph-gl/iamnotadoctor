@@ -108,7 +108,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" https
 
 ### 6. Ride
 
-On the computer or tablet next to the trainer, open `https://kickr.example.com` in **Chrome or Edge**, enter the access token once (the browser stays signed in for 30 days), then click **Connect** for the trainer and heart-rate monitor.
+On the computer or tablet next to the trainer, open `https://kickr.example.com` in **Chrome or Edge**, enter the access token once (the browser stays signed in: each visit renews the session, and only changing `APP_AUTH_TOKEN` signs it out), then click **Connect** for the trainer and heart-rate monitor.
 
 ### 7. Connect your agent
 
