@@ -19,6 +19,7 @@ import {
   type CoachCue,
 } from "@/lib/workouts";
 import { resolveCoachCues } from "@/lib/coach-cues";
+import { deriveWorkoutIntent, type RideWorkoutContext } from "@/lib/workout-intent";
 import { WorkoutChart } from "./workout-chart";
 import { Button } from "./ui/button";
 import { Mic, Trash2 } from "lucide-react";
@@ -77,7 +78,7 @@ export type PowerDisplay = {
 type WorkoutPlayerProps = {
   onPowerDisplayChange?: (display: PowerDisplay) => void;
   onPowerTargetChange: (watts: number) => void;
-  onStopSession: (workoutName: string, riderComments?: string) => void;
+  onStopSession: (workoutName: string, riderComments?: string, workoutContext?: RideWorkoutContext) => void;
   onWorkoutChange?: (workout: Workout) => void;
   onResistanceModeRequest?: (level: number) => void;
   onRiderProfileChange?: (profile: RiderProfile) => Promise<void> | void;
@@ -383,6 +384,13 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const adaptive = isAdaptiveFreeride(workout);
   const fitnessTest = isPowerProfileTest(workout);
+  const buildRideWorkoutContext = (): RideWorkoutContext => ({
+    workoutId: workout.id,
+    description: workout.description || null,
+    kind: workout.kind ?? null,
+    plannedTrainerMode: workout.trainerMode ?? null,
+    intent: deriveWorkoutIntent(workout, riderProfile.fourDP.ftp),
+  });
   const workoutPlanDuration = workout.blocks.reduce((acc, b) => acc + b.durationSeconds, 0);
   const adaptiveTargetDuration = Math.max(0, Math.round(adaptiveRideIntent.durationMinutes * 60));
   const adaptiveRewriteEnabled = adaptiveRewriteIntervalMinutes !== null;
@@ -653,7 +661,7 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
         stopAdaptiveVoiceRecording();
         setIsFinishOpen(false);
         setFinishComments("");
-        onStopSession(workout.name, comments?.trim() || undefined);
+        onStopSession(workout.name, comments?.trim() || undefined, buildRideWorkoutContext());
         handleStop();
         return null;
       },
@@ -1014,7 +1022,7 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
   };
 
   const handleFinishSession = () => {
-    onStopSession(workout.name, finishComments.trim() || undefined);
+    onStopSession(workout.name, finishComments.trim() || undefined, buildRideWorkoutContext());
     setFinishComments("");
     setIsFinishOpen(false);
     handleStop();
@@ -1479,6 +1487,8 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
               kind: workout.kind ?? null,
               trainerMode: workout.trainerMode ?? null,
               coachInstructions: workout.coachInstructions ?? null,
+              description: workout.description || null,
+              intent: deriveWorkoutIntent(workout, riderProfile.fourDP.ftp),
             },
             coachCue: coachCue?.focus ? { atSeconds: coachCue.atSeconds, focus: coachCue.focus } : null,
             latestSample: latestSnapshot

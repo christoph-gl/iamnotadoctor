@@ -16,6 +16,7 @@ import {
   calculateActualMetrics,
   type SessionMetrics,
 } from "@/lib/sessions";
+import type { RideWorkoutContext } from "@/lib/workout-intent";
 import {
   Dialog,
   DialogContent,
@@ -87,6 +88,13 @@ export default function App() {
   
   // What the trainer is currently running
   const [activeTrainerMode, setActiveTrainerMode] = useState<ActiveTrainerMode>({ type: "none" });
+  // Per-sample count of which trainer mode was active, so the ride summary knows
+  // whether the trainer held the power (ERG) or the rider did (resistance).
+  const activeTrainerModeRef = useRef<ActiveTrainerMode["type"]>("none");
+  useEffect(() => {
+    activeTrainerModeRef.current = activeTrainerMode.type;
+  }, [activeTrainerMode.type]);
+  const trainerModeSamplesRef = useRef<Record<ActiveTrainerMode["type"], number>>({ none: 0, erg: 0, resistance: 0 });
   const [isSavingSession, setIsSavingSession] = useState(false);
   const [savedSummarySession, setSavedSummarySession] = useState<RideSession | null>(null);
   const [isSavedSummaryOpen, setIsSavedSummaryOpen] = useState(false);
@@ -215,6 +223,7 @@ export default function App() {
           setPower(sample.powerW);
           setCadence(sample.cadenceRpm);
           setSessionSampleCount(clientRef.current.samples.length);
+          trainerModeSamplesRef.current[activeTrainerModeRef.current] += 1;
           // Only update local HR state if trainer provides it AND external HRM is not connected
           if (sample.heartRateBpm !== undefined && !hrClientRef.current.isConnected) {
             setHeartRate(sample.heartRateBpm);
@@ -447,7 +456,11 @@ export default function App() {
     };
   }, []);
 
-  const handleStopSession = async (workoutName: string, riderComments?: string) => {
+  const handleStopSession = async (
+    workoutName: string,
+    riderComments?: string,
+    workoutContext?: RideWorkoutContext
+  ) => {
     const samples = [...clientRef.current.samples];
     if (samples.length === 0) return;
     setIsSavingSession(true);
@@ -466,6 +479,14 @@ export default function App() {
         samples,
         metrics,
         riderComments: riderComments?.trim() || undefined,
+        workoutContext: {
+          ...workoutContext,
+          trainerModeUsage: {
+            ergSeconds: trainerModeSamplesRef.current.erg,
+            resistanceSeconds: trainerModeSamplesRef.current.resistance,
+            noneSeconds: trainerModeSamplesRef.current.none,
+          },
+        },
       };
 
       const savedSession = await saveRideSession(newSession);
@@ -473,6 +494,7 @@ export default function App() {
       setSavedSummarySession(savedSession);
       setIsSavedSummaryOpen(true);
       clientRef.current.samples = []; // Clear samples for next session
+      trainerModeSamplesRef.current = { none: 0, erg: 0, resistance: 0 };
       setSessionSampleCount(0);
       currentSessionFilenameRef.current = null; // Mark session as ended
     } catch (error) {

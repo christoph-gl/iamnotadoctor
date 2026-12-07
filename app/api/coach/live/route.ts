@@ -416,6 +416,43 @@ function compactWorkout(value: unknown) {
   };
 }
 
+function compactIntent(value: unknown) {
+  const intent = getRecord(value);
+  if (!intent) return null;
+  return {
+    category: compactString(intent.category, 40),
+    label: compactString(intent.label, 160),
+    heartRateExpectation: compactString(intent.heartRateExpectation, 500),
+    successCriteria: compactString(intent.successCriteria, 300),
+  };
+}
+
+/** Says in words who holds the power right now, so cues fit the trainer mode. */
+function describeTrainerControl(value: unknown) {
+  const mode = getRecord(value);
+  if (mode?.type === "erg") {
+    return {
+      mode: "erg",
+      ergTargetWatts: compactNumber(mode.watts),
+      powerHeldBy: "trainer",
+      note: "ERG: the trainer sets the power. The rider cannot raise or lower watts by pushing harder; they control cadence, gear and form.",
+    };
+  }
+  if (mode?.type === "resistance") {
+    return {
+      mode: "resistance",
+      resistancePercent: compactNumber(mode.level),
+      powerHeldBy: "rider",
+      note: "Resistance: the trainer sets a fixed resistance and the rider makes the power through effort, cadence and gearing.",
+    };
+  }
+  return {
+    mode: "none",
+    powerHeldBy: "rider",
+    note: "No trainer control active: the rider makes the power.",
+  };
+}
+
 function compactSnapshot(value: unknown) {
   const snapshot = getRecord(value);
   if (!snapshot) return null;
@@ -468,8 +505,11 @@ function compactSnapshot(value: unknown) {
           kind: compactString(workoutContext.kind, 40),
           trainerMode: compactString(workoutContext.trainerMode, 40),
           coachInstructions: compactString(workoutContext.coachInstructions, 1_200),
+          description: compactString(workoutContext.description, 400),
+          intent: compactIntent(workoutContext.intent),
         }
       : null,
+    trainerControl: describeTrainerControl(snapshot.activeTrainerMode),
     coachCue: coachCue
       ? {
           atSeconds: compactNumber(coachCue.atSeconds),
@@ -706,6 +746,15 @@ For ride_start_summary during a preplanned workout, return send_message only and
 For periodic_ride_check during a preplanned workout, return send_message only and set speak true. Use rider profile, heart-rate zones, rolling snapshots, ride-so-far averages, and remainingWorkout to give one coach-like comment about how the ride is going and what to focus on next. Rotate focus across power, cadence, heart-rate trend, workout progress, the next block, breathing, posture, fueling, and pacing. Do not repeat the topic or phrasing from conversationHistory. Do not return set_workout_plan, set_erg_watts, or set_resistance for periodic_ride_check.
 When snapshot.coachCue is present, this check was triggered by a cue point the workout's author placed at this moment. Make the comment about coachCue.focus (for example the effort that is about to start, a halfway check, or the recovery), timed for right now, and add live telemetry only where it helps. Keep it short enough to finish speaking before the moment it announces.
 When snapshot.workoutContext.coachInstructions is present, treat it as the protocol-specific coaching brief. Follow it closely for ride_start_summary and periodic_ride_check. For a fitness test in resistance mode, do not coach the rider to hold the chart target watts and do not request trainer-load changes.
+TRAINER MODE — snapshot.trainerControl says who holds the power right now. Word every cue to fit it:
+• ERG (powerHeldBy "trainer"): the trainer holds the target watts. Never tell the rider to push harder, raise or lower watts, hit, chase, or hold a power number, or pace the effort; watts are not theirs to change. Coach what they control: cadence (keep it up so ERG doesn't bog down), smooth pedalling, breathing, posture, relaxing the upper body, mental focus, fueling. Low power in ERG usually means cadence dropped, not lack of effort. If coachCue.focus asks for a pacing cue while in ERG, give a cadence or breathing cue instead.
+• Resistance or none (powerHeldBy "rider"): the rider makes the power. Pacing cues, "bring the watts up to X", "ease off to X", or shifting gear are appropriate.
+
+WORKOUT PURPOSE — snapshot.workoutContext.intent (and description) says what this session is for. Judge heart rate and effort against it:
+• For VO2max, anaerobic, or test sessions, high heart rate, heart rate climbing rep by rep, and slow recovery are the intended stimulus. Frame them as the session working ("this is exactly where you want to be"), not as a warning. Do not tell the rider to back off because heart rate is high unless they report pain, dizziness, or want to stop.
+• For endurance, recovery, or tempo sessions, keeping heart rate down and stable is the goal, so drift above the target zone is worth a gentle cue.
+• For threshold and sweet spot, moderate drift is normal; comment only if it is large.
+
 When rider text is included, treat it as the latest chat message from the rider.
 Use set_workout_plan for requests that mention the workout, track, plan, remaining work, rest of workout, next N minutes, compressing duration, stretching duration, or scaling effort over time.
 snapshot.remainingWorkout.remainingBlocks is the source of truth for the remaining track. It starts at the rider's current point with offsetSeconds 0 and includes durationSeconds and targetPower for each block. Use currentBlockDurationSeconds and currentBlockElapsedSeconds to understand heart rate lag/drift and pacing.

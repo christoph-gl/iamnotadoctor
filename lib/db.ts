@@ -14,6 +14,7 @@ type SessionRow = {
   llm_summary_json: string | null;
   llm_summary_status: string | null;
   llm_summary_error: string | null;
+  workout_context_json: string | null;
 };
 
 type SessionSummaryRow = SessionRow & {
@@ -102,6 +103,7 @@ export function getDb() {
         llm_summary_json TEXT,
         llm_summary_status TEXT,
         llm_summary_error TEXT,
+        workout_context_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
       );
 
@@ -196,6 +198,9 @@ function migrateRideSessionSummaries() {
   if (!names.has("llm_summary_error")) {
     database?.exec("ALTER TABLE ride_sessions ADD COLUMN llm_summary_error TEXT");
   }
+  if (!names.has("workout_context_json")) {
+    database?.exec("ALTER TABLE ride_sessions ADD COLUMN workout_context_json TEXT");
+  }
 }
 
 function seedRiderProfile() {
@@ -275,6 +280,15 @@ export function upsertRiderProfile(profile: RiderProfile) {
     );
 }
 
+function parseWorkoutContext(value: string | null): RideSession["workoutContext"] {
+  if (!value) return undefined;
+  try {
+    return JSON.parse(value) as RideSession["workoutContext"];
+  } catch {
+    return undefined;
+  }
+}
+
 export function insertRideSession(session: RideSession) {
   const db = getDb();
   const insertSession = db.prepare(`
@@ -286,9 +300,10 @@ export function insertRideSession(session: RideSession) {
       rider_comments,
       llm_summary_json,
       llm_summary_status,
-      llm_summary_error
+      llm_summary_error,
+      workout_context_json
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const deleteSamples = db.prepare("DELETE FROM ride_samples WHERE session_id = ?");
   const insertSample = db.prepare(`
@@ -314,7 +329,8 @@ export function insertRideSession(session: RideSession) {
       session.riderComments?.trim() || null,
       session.llmSummary ? JSON.stringify(session.llmSummary) : null,
       session.llmSummaryStatus ?? null,
-      session.llmSummaryError ?? null
+      session.llmSummaryError ?? null,
+      session.workoutContext ? JSON.stringify(session.workoutContext) : null
     );
     deleteSamples.run(session.id);
 
@@ -342,7 +358,7 @@ export function listRideSessions(): RideSession[] {
   const sessions = db
     .prepare(
       `SELECT id, workout_name, timestamp, metrics_json, rider_comments,
-              llm_summary_json, llm_summary_status, llm_summary_error
+              llm_summary_json, llm_summary_status, llm_summary_error, workout_context_json
        FROM ride_sessions
        ORDER BY timestamp DESC`
     )
@@ -375,6 +391,7 @@ export function listRideSessions(): RideSession[] {
           ? session.llm_summary_status
           : undefined,
       llmSummaryError: session.llm_summary_error ?? undefined,
+      workoutContext: parseWorkoutContext(session.workout_context_json),
     };
   });
 }
@@ -383,7 +400,7 @@ export function listRideSessionSummaries(): RideSessionSummary[] {
   const rows = getDb()
     .prepare(
       `SELECT s.id, s.workout_name, s.timestamp, s.metrics_json, s.rider_comments,
-              s.llm_summary_json, s.llm_summary_status, s.llm_summary_error,
+              s.llm_summary_json, s.llm_summary_status, s.llm_summary_error, s.workout_context_json,
               COUNT(rs.id) AS sample_count
        FROM ride_sessions s
        LEFT JOIN ride_samples rs ON rs.session_id = s.id
@@ -409,6 +426,7 @@ export function listRideSessionSummaries(): RideSessionSummary[] {
         ? session.llm_summary_status
         : undefined,
     llmSummaryError: session.llm_summary_error ?? undefined,
+    workoutContext: parseWorkoutContext(session.workout_context_json),
   }));
 }
 
@@ -417,7 +435,7 @@ export function getRideSessionById(id: string): RideSession | null {
   const session = db
     .prepare(
       `SELECT id, workout_name, timestamp, metrics_json, rider_comments,
-              llm_summary_json, llm_summary_status, llm_summary_error
+              llm_summary_json, llm_summary_status, llm_summary_error, workout_context_json
        FROM ride_sessions
        WHERE id = ?`
     )
@@ -451,6 +469,7 @@ export function getRideSessionById(id: string): RideSession | null {
         ? session.llm_summary_status
         : undefined,
     llmSummaryError: session.llm_summary_error ?? undefined,
+    workoutContext: parseWorkoutContext(session.workout_context_json),
   };
 }
 
