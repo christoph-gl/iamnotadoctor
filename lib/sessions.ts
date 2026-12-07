@@ -1,4 +1,5 @@
 import { BikeSample } from "./trainer-client";
+import type { RideWorkoutContext } from "./workout-intent";
 
 export type SessionMetrics = {
   tss: number;
@@ -28,6 +29,8 @@ export type RideSession = {
   samples: BikeSample[];
   metrics: SessionMetrics;
   riderComments?: string;
+  /** What the workout was for and which trainer mode was used (sent with new rides). */
+  workoutContext?: RideWorkoutContext;
   llmSummary?: RideLlmSummary;
   llmSummaryStatus?: "skipped" | "generated" | "failed";
   llmSummaryError?: string;

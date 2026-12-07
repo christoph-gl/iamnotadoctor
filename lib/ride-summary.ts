@@ -193,10 +193,44 @@ function dataQuality(samples: BikeSample[]) {
   };
 }
 
+function describePowerControl(session: RideSession) {
+  const usage = session.workoutContext?.trainerModeUsage;
+  if (!usage) return null;
+  const total = usage.ergSeconds + usage.resistanceSeconds + usage.noneSeconds;
+  if (total <= 0) return null;
+  const ergPercent = round((usage.ergSeconds / total) * 100, 0) ?? 0;
+  const resistancePercent = round((usage.resistanceSeconds / total) * 100, 0) ?? 0;
+  const mode =
+    ergPercent >= 80
+      ? "erg"
+      : resistancePercent >= 80
+        ? "resistance"
+        : ergPercent + resistancePercent < 20
+          ? "free"
+          : "mixed";
+  const meaning = {
+    erg: "ERG mode: the trainer held the target power. Power matching the targets reflects the trainer, not the rider's pacing; the rider's job was cadence and staying on top of the gear. Judge the effort through heart rate, cadence and whether the rider completed the blocks.",
+    resistance:
+      "Resistance mode: the rider chose the power. Power versus target reflects the rider's own pacing and capacity.",
+    free: "No trainer control mode was active for most of the ride; the rider chose the power.",
+    mixed: "Mixed: part ERG (trainer held power), part resistance (rider chose power).",
+  }[mode];
+  return { mode, ergPercent, resistancePercent, meaning };
+}
+
 export function buildRideSummaryPayload({ session, riderProfile }: RideSummaryInput) {
   const durationSeconds = session.metrics.durationSeconds || session.samples.length;
+  const context = session.workoutContext;
 
   return {
+    workout: {
+      name: session.workoutName,
+      description: context?.description ?? null,
+      kind: context?.kind ?? null,
+      intent: context?.intent ?? null,
+      plannedTrainerMode: context?.plannedTrainerMode ?? null,
+      powerControl: describePowerControl(session),
+    },
     session: {
       id: session.id,
       workoutName: session.workoutName,
@@ -260,6 +294,17 @@ Rules:
 - Treat indoor speed as low-value unless simulation mode is clearly relevant.
 - Keep the tone concise, practical, and coach-like.
 - If data quality is weak, say so plainly and reduce confidence.
+
+Judge the ride against what it was for (workout.intent, workout.description, workout.name):
+- Start from the workout's purpose. Say whether the session achieved it before anything else.
+- Read heart rate through workout.intent.heartRateExpectation. In VO2max, anaerobic, and test sessions, heart rate is supposed to climb toward maximum, drift upward rep by rep, and recover slowly; high heart rate and drift there mean the session worked. Do not call them a problem, a warning, or poor fitness. Only raise a concern if power fell off the targets, reps were cut short, or the rider reported warning symptoms.
+- aerobicDecoupling is a whole-ride first-half/second-half comparison. It is only meaningful for steady endurance or tempo rides. For interval sessions, mention it only if useful and explain that intervals make it expected, never as a fitness problem.
+- If workout.intent is null, infer the purpose from the workout name and the power distribution before judging heart rate.
+
+Account for who controlled the power (workout.powerControl):
+- In ERG, the trainer held the targets. Do not praise or criticise the rider for "hitting" or "missing" watts, or for pacing; talk about cadence, heart-rate response, and completing the work.
+- In resistance mode, power is the rider's own output, so pacing and holding target power are fair to assess.
+- If powerControl is null, do not assume either mode.
 
 Ride analysis payload:
 ${JSON.stringify(payload, null, 2)}`;
