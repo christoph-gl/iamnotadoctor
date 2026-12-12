@@ -73,6 +73,7 @@ function compactRide(ride: RideSessionSummary, includeLlmSummary: boolean) {
     avgCadence: ride.metrics.avgCadence ?? null,
     sampleCount: ride.sampleCount,
     riderComments: ride.riderComments ?? null,
+    devices: ride.devices ?? null,
     llmSummaryStatus: ride.llmSummaryStatus ?? null,
     ...(includeLlmSummary
       ? { llmSummary: ride.llmSummary ?? null }
@@ -678,7 +679,7 @@ const handler = createMcpHandler(
     );
   },
   {
-    serverInfo: { name: "iamnotadoctor", version: "0.9.1" },
+    serverInfo: { name: "iamnotadoctor", version: "0.9.2" },
     instructions: MCP_INSTRUCTIONS,
   }
 );

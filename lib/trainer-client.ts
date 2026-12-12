@@ -19,9 +19,19 @@ export class TrainerClient {
 
   public samples: BikeSample[] = [];
   public currentHeartRate?: number;
+  /** Where the last sample's heart rate came from: the trainer itself or an injected HRM reading. */
+  public lastHeartRateSource?: "trainer" | "hrm";
 
   get isConnected() {
     return this.device?.gatt?.connected ?? false;
+  }
+
+  get deviceName() {
+    return this.device?.name;
+  }
+
+  get deviceId() {
+    return this.device?.id;
   }
 
   async connect(onSample: (sample: BikeSample) => void, onDisconnect?: () => void) {
@@ -64,8 +74,13 @@ export class TrainerClient {
       const sample = parseIndoorBikeData(value);
       
       // Inject external HR if the trainer didn't provide one natively
-      if (this.currentHeartRate !== undefined && sample.heartRateBpm === undefined) {
+      if (sample.heartRateBpm !== undefined) {
+        this.lastHeartRateSource = "trainer";
+      } else if (this.currentHeartRate !== undefined) {
         sample.heartRateBpm = this.currentHeartRate;
+        this.lastHeartRateSource = "hrm";
+      } else {
+        this.lastHeartRateSource = undefined;
       }
       
       this.samples.push(sample);

@@ -3,6 +3,9 @@ class AudioService {
   private buffers: Record<string, AudioBuffer> = {};
   private isPreloading = false;
   private speechSource: AudioBufferSourceNode | null = null;
+  /** A "change coming" chime held back while the coach is speaking, with its latest useful time. */
+  private heldNotificationUntilMs: number | null = null;
+  private heldNotificationTimer: ReturnType<typeof setTimeout> | null = null;
 
   async init() {
     if (typeof window === 'undefined') return;
@@ -88,7 +91,10 @@ class AudioService {
     source.connect(this.ctx.destination);
     this.speechSource = source;
     source.onended = () => {
-      if (this.speechSource === source) this.speechSource = null;
+      if (this.speechSource === source) {
+        this.speechSource = null;
+        this.releaseHeldNotification();
+      }
       source.disconnect();
     };
     source.start(0);
@@ -111,10 +117,40 @@ class AudioService {
       // The source may have ended between the check and stop().
     }
     source.disconnect();
+    this.releaseHeldNotification();
   }
 
-  playNotification() {
-    this.playBuffer('notification');
+  /**
+   * The "power change coming" chime. While the coach is speaking it waits for the
+   * speech to end instead of playing over the words, and is dropped if it would
+   * come later than `latestInMs` (the change itself has its own sound).
+   */
+  playNotification(latestInMs?: number) {
+    if (!this.speechSource) {
+      this.playBuffer('notification');
+      return;
+    }
+    this.heldNotificationUntilMs =
+      performance.now() + (typeof latestInMs === 'number' ? Math.max(0, latestInMs) : 10_000);
+  }
+
+  private releaseHeldNotification() {
+    const until = this.heldNotificationUntilMs;
+    this.heldNotificationUntilMs = null;
+    if (until === null) return;
+    if (this.heldNotificationTimer) clearTimeout(this.heldNotificationTimer);
+    // A short pause so the chime doesn't sound like part of the sentence.
+    const gapMs = 300;
+    if (performance.now() + gapMs > until) return;
+    this.heldNotificationTimer = setTimeout(() => {
+      this.heldNotificationTimer = null;
+      if (this.speechSource) {
+        // New speech started right away: keep waiting for that one to end.
+        this.heldNotificationUntilMs = until;
+        return;
+      }
+      this.playBuffer('notification');
+    }, gapMs);
   }
 
   playCoachMessage() {

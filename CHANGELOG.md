@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.2] - 2026-12-12
+
+### Added
+- Saved rides record which trainer and heart rate source were used (Bluetooth name, Web Bluetooth id, seconds used; heart rate from a separate monitor or the trainer itself), so a mid-ride swap shows both. Stored in the new `ride_sessions.devices_json` column, added automatically; shown in session history, returned by the MCP ride list and passed to the ride summary.
+
+### Fixed
+- The "power change in 10 s" chime no longer plays over the voice coach. Effort announcements start 15 s before the change and last about 10 s, so the chime landed on their last sentence and made it sound cut off. It now waits until the coach finishes, and is dropped if it would come within 1 s of the change.
+
 ## [0.9.1] - 2026-12-07
 
 ### Changed

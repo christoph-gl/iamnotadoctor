@@ -837,7 +837,8 @@ export const WorkoutPlayer = forwardRef<WorkoutPlayerHandle, WorkoutPlayerProps>
           ].join(":");
           if (lastUpcomingNotificationKeyRef.current !== notificationKey) {
             lastUpcomingNotificationKeyRef.current = notificationKey;
-            audioService.playNotification();
+            // Held back while the coach speaks; dropped if it would land within 1 s of the change.
+            audioService.playNotification((timeUntilNextChange - 1) * 1000);
           }
         }
         break;

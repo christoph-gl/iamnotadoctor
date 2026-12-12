@@ -239,6 +239,8 @@ export function buildRideSummaryPayload({ session, riderProfile }: RideSummaryIn
       ).toISOString(),
       savedAtIso: new Date(session.timestamp).toISOString(),
       riderComments: session.riderComments?.trim() || null,
+      // Trainer and HR source; e.g. a watch's optical HR lags and drifts more than a chest strap.
+      devices: session.devices?.length ? session.devices : null,
       metrics: {
         ...session.metrics,
         iff: round(session.metrics.iff, 3),
