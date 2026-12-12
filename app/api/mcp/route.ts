@@ -679,7 +679,7 @@ const handler = createMcpHandler(
     );
   },
   {
-    serverInfo: { name: "iamnotadoctor", version: "0.9.1" },
+    serverInfo: { name: "iamnotadoctor", version: "0.9.2" },
     instructions: MCP_INSTRUCTIONS,
   }
 );
