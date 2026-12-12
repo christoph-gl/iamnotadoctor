@@ -22,6 +22,20 @@ export type RideLlmSummary = {
   memoryCandidate: string;
 };
 
+/**
+ * A Bluetooth device that fed this ride. `seconds` counts the 1 Hz samples it
+ * supplied, so a mid-ride swap (e.g. strap dies, watch takes over) shows both.
+ */
+export type RideDevice = {
+  role: "trainer" | "heartRate";
+  name: string;
+  /** Web Bluetooth device id: stable per browser profile, opaque elsewhere. */
+  id?: string;
+  /** Heart rate only: a separate HR monitor, or the trainer's own HR reading. */
+  source?: "hrm" | "trainer";
+  seconds: number;
+};
+
 export type RideSession = {
   id: string;
   workoutName: string;
@@ -31,10 +45,26 @@ export type RideSession = {
   riderComments?: string;
   /** What the workout was for and which trainer mode was used (sent with new rides). */
   workoutContext?: RideWorkoutContext;
+  /** Trainer and heart rate monitor used (sent with new rides). */
+  devices?: RideDevice[];
   llmSummary?: RideLlmSummary;
   llmSummaryStatus?: "skipped" | "generated" | "failed";
   llmSummaryError?: string;
 };
+
+/** "Trainer: KICKR CORE · HR: HRM-Pro (strap)", main device first, others with their minutes. */
+export function describeRideDevices(devices: RideDevice[]) {
+  const part = (role: RideDevice["role"], label: string) => {
+    const list = devices.filter((d) => d.role === role).sort((a, b) => b.seconds - a.seconds);
+    if (list.length === 0) return null;
+    const names = list.map((d, i) => {
+      const name = d.source === "trainer" && role === "heartRate" ? `${d.name} (trainer HR)` : d.name;
+      return i === 0 || list.length === 1 ? name : `${name} ${Math.round(d.seconds / 60)} min`;
+    });
+    return `${label}: ${names.join(", ")}`;
+  };
+  return [part("trainer", "Trainer"), part("heartRate", "HR")].filter(Boolean).join(" · ");
+}
 
 export type RideSessionSummary = Omit<RideSession, "samples"> & {
   sampleCount: number;

@@ -14,6 +14,8 @@ import {
   getSavedRideSessions, 
   deleteRideSession, 
   calculateActualMetrics,
+  describeRideDevices,
+  type RideDevice,
   type SessionMetrics,
 } from "@/lib/sessions";
 import type { RideWorkoutContext } from "@/lib/workout-intent";
@@ -95,6 +97,14 @@ export default function App() {
     activeTrainerModeRef.current = activeTrainerMode.type;
   }, [activeTrainerMode.type]);
   const trainerModeSamplesRef = useRef<Record<ActiveTrainerMode["type"], number>>({ none: 0, erg: 0, resistance: 0 });
+  // Which trainer and HR source fed the ride, counted per sample, saved with the session.
+  const rideDevicesRef = useRef<Map<string, RideDevice>>(new Map());
+  const countRideDevice = (device: Omit<RideDevice, "seconds">) => {
+    const key = `${device.role}|${device.source ?? ""}|${device.id ?? device.name}`;
+    const entry = rideDevicesRef.current.get(key);
+    if (entry) entry.seconds += 1;
+    else rideDevicesRef.current.set(key, { ...device, seconds: 1 });
+  };
   const [isSavingSession, setIsSavingSession] = useState(false);
   const [savedSummarySession, setSavedSummarySession] = useState<RideSession | null>(null);
   const [isSavedSummaryOpen, setIsSavedSummaryOpen] = useState(false);
@@ -224,6 +234,20 @@ export default function App() {
           setCadence(sample.cadenceRpm);
           setSessionSampleCount(clientRef.current.samples.length);
           trainerModeSamplesRef.current[activeTrainerModeRef.current] += 1;
+          const trainer = clientRef.current;
+          countRideDevice({
+            role: "trainer",
+            name: trainer.deviceName || "Unknown trainer",
+            id: trainer.deviceId,
+          });
+          if (sample.heartRateBpm !== undefined) {
+            const hrm = hrClientRef.current;
+            countRideDevice(
+              trainer.lastHeartRateSource === "hrm"
+                ? { role: "heartRate", source: "hrm", name: hrm.deviceName || "Unknown HR monitor", id: hrm.deviceId }
+                : { role: "heartRate", source: "trainer", name: trainer.deviceName || "Unknown trainer", id: trainer.deviceId }
+            );
+          }
           // Only update local HR state if trainer provides it AND external HRM is not connected
           if (sample.heartRateBpm !== undefined && !hrClientRef.current.isConnected) {
             setHeartRate(sample.heartRateBpm);
@@ -487,6 +511,7 @@ export default function App() {
             noneSeconds: trainerModeSamplesRef.current.none,
           },
         },
+        devices: [...rideDevicesRef.current.values()].sort((a, b) => b.seconds - a.seconds),
       };
 
       const savedSession = await saveRideSession(newSession);
@@ -495,6 +520,7 @@ export default function App() {
       setIsSavedSummaryOpen(true);
       clientRef.current.samples = []; // Clear samples for next session
       trainerModeSamplesRef.current = { none: 0, erg: 0, resistance: 0 };
+      rideDevicesRef.current = new Map();
       setSessionSampleCount(0);
       currentSessionFilenameRef.current = null; // Mark session as ended
     } catch (error) {
@@ -694,6 +720,10 @@ export default function App() {
                 </span>
               </div>
             </div>
+
+            {session.devices?.length ? (
+              <p className="text-[10px] text-muted-foreground">{describeRideDevices(session.devices)}</p>
+            ) : null}
 
             {session.riderComments && (
               <p className="rounded-sm bg-muted/30 px-2 py-1 text-[10px] text-muted-foreground">

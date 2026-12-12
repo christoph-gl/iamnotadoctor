@@ -80,6 +80,10 @@ export class HeartRateClient {
     return this.device?.name;
   }
 
+  get deviceId() {
+    return this.device?.id;
+  }
+
   async connect(
     onHeartRate: (bpm: number) => void,
     onStatus?: (status: HeartRateConnectionStatus) => void,

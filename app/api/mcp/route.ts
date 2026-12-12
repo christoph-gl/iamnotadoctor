@@ -73,6 +73,7 @@ function compactRide(ride: RideSessionSummary, includeLlmSummary: boolean) {
     avgCadence: ride.metrics.avgCadence ?? null,
     sampleCount: ride.sampleCount,
     riderComments: ride.riderComments ?? null,
+    devices: ride.devices ?? null,
     llmSummaryStatus: ride.llmSummaryStatus ?? null,
     ...(includeLlmSummary
       ? { llmSummary: ride.llmSummary ?? null }

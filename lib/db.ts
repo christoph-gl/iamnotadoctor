@@ -15,6 +15,7 @@ type SessionRow = {
   llm_summary_status: string | null;
   llm_summary_error: string | null;
   workout_context_json: string | null;
+  devices_json: string | null;
 };
 
 type SessionSummaryRow = SessionRow & {
@@ -104,6 +105,7 @@ export function getDb() {
         llm_summary_status TEXT,
         llm_summary_error TEXT,
         workout_context_json TEXT,
+        devices_json TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
       );
 
@@ -201,6 +203,9 @@ function migrateRideSessionSummaries() {
   if (!names.has("workout_context_json")) {
     database?.exec("ALTER TABLE ride_sessions ADD COLUMN workout_context_json TEXT");
   }
+  if (!names.has("devices_json")) {
+    database?.exec("ALTER TABLE ride_sessions ADD COLUMN devices_json TEXT");
+  }
 }
 
 function seedRiderProfile() {
@@ -280,6 +285,16 @@ export function upsertRiderProfile(profile: RiderProfile) {
     );
 }
 
+function parseDevices(value: string | null): RideSession["devices"] {
+  if (!value) return undefined;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? (parsed as RideSession["devices"]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseWorkoutContext(value: string | null): RideSession["workoutContext"] {
   if (!value) return undefined;
   try {
@@ -301,9 +316,10 @@ export function insertRideSession(session: RideSession) {
       llm_summary_json,
       llm_summary_status,
       llm_summary_error,
-      workout_context_json
+      workout_context_json,
+      devices_json
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const deleteSamples = db.prepare("DELETE FROM ride_samples WHERE session_id = ?");
   const insertSample = db.prepare(`
@@ -330,7 +346,8 @@ export function insertRideSession(session: RideSession) {
       session.llmSummary ? JSON.stringify(session.llmSummary) : null,
       session.llmSummaryStatus ?? null,
       session.llmSummaryError ?? null,
-      session.workoutContext ? JSON.stringify(session.workoutContext) : null
+      session.workoutContext ? JSON.stringify(session.workoutContext) : null,
+      session.devices?.length ? JSON.stringify(session.devices) : null
     );
     deleteSamples.run(session.id);
 
@@ -358,7 +375,7 @@ export function listRideSessions(): RideSession[] {
   const sessions = db
     .prepare(
       `SELECT id, workout_name, timestamp, metrics_json, rider_comments,
-              llm_summary_json, llm_summary_status, llm_summary_error, workout_context_json
+              llm_summary_json, llm_summary_status, llm_summary_error, workout_context_json, devices_json
        FROM ride_sessions
        ORDER BY timestamp DESC`
     )
@@ -392,6 +409,7 @@ export function listRideSessions(): RideSession[] {
           : undefined,
       llmSummaryError: session.llm_summary_error ?? undefined,
       workoutContext: parseWorkoutContext(session.workout_context_json),
+      devices: parseDevices(session.devices_json),
     };
   });
 }
@@ -400,7 +418,7 @@ export function listRideSessionSummaries(): RideSessionSummary[] {
   const rows = getDb()
     .prepare(
       `SELECT s.id, s.workout_name, s.timestamp, s.metrics_json, s.rider_comments,
-              s.llm_summary_json, s.llm_summary_status, s.llm_summary_error, s.workout_context_json,
+              s.llm_summary_json, s.llm_summary_status, s.llm_summary_error, s.workout_context_json, s.devices_json,
               COUNT(rs.id) AS sample_count
        FROM ride_sessions s
        LEFT JOIN ride_samples rs ON rs.session_id = s.id
@@ -427,6 +445,7 @@ export function listRideSessionSummaries(): RideSessionSummary[] {
         : undefined,
     llmSummaryError: session.llm_summary_error ?? undefined,
     workoutContext: parseWorkoutContext(session.workout_context_json),
+    devices: parseDevices(session.devices_json),
   }));
 }
 
@@ -435,7 +454,7 @@ export function getRideSessionById(id: string): RideSession | null {
   const session = db
     .prepare(
       `SELECT id, workout_name, timestamp, metrics_json, rider_comments,
-              llm_summary_json, llm_summary_status, llm_summary_error, workout_context_json
+              llm_summary_json, llm_summary_status, llm_summary_error, workout_context_json, devices_json
        FROM ride_sessions
        WHERE id = ?`
     )
@@ -470,6 +489,7 @@ export function getRideSessionById(id: string): RideSession | null {
         : undefined,
     llmSummaryError: session.llm_summary_error ?? undefined,
     workoutContext: parseWorkoutContext(session.workout_context_json),
+    devices: parseDevices(session.devices_json),
   };
 }
 
